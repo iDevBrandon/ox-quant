@@ -25,6 +25,8 @@ PAGES = 1  # 100 tickers per page; the top 100 is plenty
 TABLE = "reddit_trending"
 # Ticker GO sends the "Chart of the Day" notification from this list (api/daily-push.ts in ticker-go).
 TICKERGO_PUSH_URL = "https://tickergo.oxinion.com/api/daily-push"
+# Candle Jump makes the same list its Daily and sends its own "Chart of the Day" (api/daily-push.ts in candle-jump).
+CANDLEJUMP_PUSH_URL = "https://candlejump.oxinion.com/api/daily-push"
 
 # ApeWisdom names ETFs like "SPDR S&P 500 ETF Trust", "ProShares UltraPro QQQ", "United States Oil Fund".
 ETF_NAME = re.compile(r"\bETF\b|\bETN\b|\bFund\b|iShares|ProShares|SPDR|Direxion", re.IGNORECASE)
@@ -111,22 +113,22 @@ def main() -> int:
 
 
 def push_chart_of_the_day(day: str, stocks: list[dict]) -> None:
-    """Hand the fresh list to Ticker GO, which picks the top chartable stock and sends the notification.
-    Never fails the job: the data is already saved."""
-    secret = os.environ.get("TICKERGO_PUSH_SECRET")
-    if not secret:
-        print("ℹ️ TICKERGO_PUSH_SECRET not set: skipped Ticker GO notification")
-        return
-    try:
-        res = requests.post(
-            TICKERGO_PUSH_URL,
-            json={"date": day, "candidates": [{"symbol": r["ticker"], "name": r["name"]} for r in stocks[:10]]},
-            headers={"Authorization": f"Bearer {secret}"},
-            timeout=60,
-        )
-        print(f"📣 Ticker GO push → {res.status_code} {res.text[:300]}")
-    except Exception as e:
-        print(f"⚠️ Ticker GO push failed: {e}")
+    """Hand the fresh list to each game (Ticker GO, Candle Jump); each picks the top chartable stock and sends its own
+    notification. Never fails the job: the data is already saved, and one game failing doesn't stop the other."""
+    payload = {"date": day, "candidates": [{"symbol": r["ticker"], "name": r["name"]} for r in stocks[:10]]}
+    for label, url, env in (
+        ("Ticker GO", TICKERGO_PUSH_URL, "TICKERGO_PUSH_SECRET"),
+        ("Candle Jump", CANDLEJUMP_PUSH_URL, "CANDLEJUMP_PUSH_SECRET"),
+    ):
+        secret = os.environ.get(env)
+        if not secret:
+            print(f"ℹ️ {env} not set: skipped {label} notification")
+            continue
+        try:
+            res = requests.post(url, json=payload, headers={"Authorization": f"Bearer {secret}"}, timeout=60)
+            print(f"📣 {label} push → {res.status_code} {res.text[:300]}")
+        except Exception as e:
+            print(f"⚠️ {label} push failed: {e}")
 
 
 if __name__ == "__main__":
